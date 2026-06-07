@@ -1,0 +1,84 @@
+// Snipr data model
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// A saved search the worker scans on an interval.
+model Hunt {
+  id              String    @id @default(cuid())
+  query           String // natural-language description: "10k diver watch like a Sub"
+  category        String // "watches" | "sneakers" | "handbags" | "cameras" | ...
+  targetBuyPrice  Int // max you'll pay, in cents
+  minResale       Int // your estimate / floor of resale, in cents
+  minProfit       Int // alert only if projected profit >= this, in cents
+  minRoi          Float     @default(0) // OR roi gate, 0..n (0.5 = 50%)
+  sources         String // csv: "ebay,estate"
+  includeAuctions Boolean   @default(true)
+  active          Boolean   @default(true)
+  expiresAt       DateTime?
+  emailAlerts     Boolean   @default(true)
+  smsAlerts       Boolean   @default(false)
+  createdAt       DateTime  @default(now())
+  listings        Listing[]
+  alerts          Alert[]
+}
+
+// A listing the scanner found and scored.
+model Listing {
+  id           String   @id @default(cuid())
+  hunt         Hunt     @relation(fields: [huntId], references: [id], onDelete: Cascade)
+  huntId       String
+  source       String
+  externalId   String // marketplace's id; unique per source for dedup
+  title        String
+  url          String
+  imageUrl     String?
+  price        Int // current price / current bid, in cents
+  isAuction    Boolean  @default(false)
+  bidCount     Int      @default(0)
+  endsAt       DateTime?
+  sellerName   String?
+  sellerScore  Float? // 0..1 reputation
+  authGuarantee Boolean @default(false)
+  projResale   Int // projected resale, cents
+  projProfit   Int // cents
+  projRoi      Float
+  settleForecast Int? // for auctions: forecast final price, cents
+  firstSeen    DateTime @default(now())
+  alerted      Boolean  @default(false)
+
+  @@unique([source, externalId])
+}
+
+model Alert {
+  id        String   @id @default(cuid())
+  hunt      Hunt     @relation(fields: [huntId], references: [id], onDelete: Cascade)
+  huntId    String
+  listingId String
+  channel   String // "email" | "sms"
+  sentAt    DateTime @default(now())
+}
+
+// Comp history used by the projection engine.
+model Comp {
+  id        String   @id @default(cuid())
+  category  String
+  model     String // canonical model name
+  soldPrice Int // cents
+  soldAt    DateTime
+  condition String   @default("used")
+}
+
+// Versioned config patches from the evolution console (safe, no code exec).
+model ConfigVersion {
+  id        String   @id @default(cuid())
+  patch     Json // the validated JSON patch that was applied
+  config    Json // the full config after applying
+  note      String // the user's plain-english instruction
+  createdAt DateTime @default(now())
+}
